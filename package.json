@@ -1,6 +1,6 @@
 {
   "name": "openapi-police",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "OpenAPI v3 validators and utilities",
   "type": "module",
   "exports": {
