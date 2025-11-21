@@ -156,9 +156,9 @@ new ParameterObject(parameter)
 | Location | Supported Styles | Default |
 |----------|------------------|---------|
 | path | matrix, label, simple | simple |
-| query | form, spaceDelimited, pipeDelimited, deepObject | form |
-| header | simple | simple |
-| cookie | form | form |
+| query | form, simple, spaceDelimited, pipeDelimited, deepObject | form |
+| header | simple, form, spaceDelimited, pipeDelimited | simple |
+| cookie | form, simple, spaceDelimited, pipeDelimited | form |
 
 **Example:**
 ```javascript
@@ -275,7 +275,7 @@ const headerParam = new ParameterObject({
 await headerParam.validate('v1'); // Valid
 await headerParam.validate('invalid'); // Throws ValidationError
 
-// Cookie parameter
+// Cookie parameter with form style (default)
 const cookieParam = new ParameterObject({
   name: 'session',
   in: 'cookie',
@@ -287,11 +287,11 @@ const cookieParam = new ParameterObject({
     }
   },
   style: 'form',
-  explode: true
+  explode: false
 });
 
-// Parse: session=userId,123; session=token,abc123
-const session = cookieParam.parseStyle('userId,123,token,abc123');
+// Parse cookie value: "userId,123,token,abc123"
+const session = cookieParam.parseStyle('session=userId,123,token,abc123');
 console.log(session); // { userId: '123', token: 'abc123' }
 ```
 
@@ -486,17 +486,17 @@ const deepParam = new ParameterObject({
     properties: {
       status: { type: 'string' },
       priority: { type: 'string' },
-      tags: { 
-        type: 'array',
-        items: { type: 'string' }
-      }
+      category: { type: 'string' }
     }
   }
 });
 
-// Parse: ?filter[status]=active&filter[priority]=high&filter[tags]=urgent&filter[tags]=api
-const parsed = deepParam.parseStyle('filter[status]=active&filter[priority]=high&filter[tags]=urgent&filter[tags]=api');
-console.log(parsed); // { status: 'active', priority: 'high', tags: ['urgent', 'api'] }
+// Parse: ?filter[status]=active&filter[priority]=high&filter[category]=api
+const parsed = deepParam.parseStyle('filter[status]=active&filter[priority]=high&filter[category]=api');
+console.log(parsed); // { status: 'active', priority: 'high', category: 'api' }
+
+// Note: deepObject style does not support array values - each key can only have one value
+// If the same key appears multiple times, the last value overwrites previous ones
 ```
 
 ### Parameter Content Validation

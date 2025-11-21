@@ -58,9 +58,10 @@ function tuplesToObject(data: string[]): any {
 function tuplesToArray(data: string[]): any {
   return data.map((t) => {
     const tuple = parseTuple(t);
-    if (tuple && tuple.v) {
+    if (tuple && tuple.v !== undefined) {
       return tuple.v;
     }
+    return '';
   });
 }
 

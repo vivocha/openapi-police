@@ -332,6 +332,21 @@ describe('ParameterObject', function () {
           const parameter = new ParameterObject(await refs.parse(spec, opts));
           await parameter.validate('filter[empty]&filter[hasValue]=test').should.eventually.deep.equal({ empty: '', hasValue: 'test' });
         });
+        it('should overwrite duplicate keys in deepObject (last value wins)', async function () {
+          const opts = { scope: 'http://example.com' };
+          const spec = {
+            name: 'filter',
+            style: 'deepObject',
+            in: 'query',
+            schema: {
+              type: 'object',
+            },
+          };
+          const parameter = new ParameterObject(await refs.parse(spec, opts));
+          // When same key appears multiple times, last value overwrites previous ones
+          await parameter.validate('filter[status]=active&filter[status]=inactive&filter[status]=pending')
+            .should.eventually.deep.equal({ status: 'pending' });
+        });
       });
     });
 
@@ -365,6 +380,21 @@ describe('ParameterObject', function () {
           const parameter = new ParameterObject(await refs.parse(spec, opts));
           await parameter.validate('').should.be.rejectedWith(ValidationError, 'required');
           await parameter.validate(';color=blue;color=black;color=brown').should.eventually.deep.equal(['blue', 'black', 'brown']);
+        });
+        it('should handle empty values in exploded arrays', async function () {
+          const opts = { scope: 'http://example.com' };
+          const spec = {
+            style: 'matrix',
+            in: 'path',
+            required: true,
+            explode: true,
+            schema: {
+              type: 'array',
+            },
+          };
+          const parameter = new ParameterObject(await refs.parse(spec, opts));
+          // Test with empty value (color= instead of color=value)
+          await parameter.validate(';color=;color=black;color=').should.eventually.deep.equal(['', 'black', '']);
         });
       });
       describe('label', function () {
@@ -427,6 +457,19 @@ describe('ParameterObject', function () {
           await parameter.validate('').should.eventually.deep.equal(undefined);
           await parameter.validate('color=blue&color=black&color=brown').should.eventually.deep.equal(['blue', 'black', 'brown']);
         });
+        it('should handle empty values in form exploded arrays', async function () {
+          const opts = { scope: 'http://example.com' };
+          const spec = {
+            style: 'form',
+            in: 'cookie',
+            explode: true,
+            schema: {
+              type: 'array',
+            },
+          };
+          const parameter = new ParameterObject(await refs.parse(spec, opts));
+          await parameter.validate('color=&color=blue&color=').should.eventually.deep.equal(['', 'blue', '']);
+        });
       });
       describe('simple', function () {
         it('should parse', async function () {
@@ -470,6 +513,19 @@ describe('ParameterObject', function () {
           const parameter = new ParameterObject(await refs.parse(spec, opts));
           await parameter.validate('').should.eventually.deep.equal(undefined);
           await parameter.validate(decodeURIComponent('blue%20black%20brown')).should.eventually.deep.equal(['blue', 'black', 'brown']);
+        });
+        it('should parse objects', async function () {
+          const opts = { scope: 'http://example.com' };
+          const spec = {
+            style: 'spaceDelimited',
+            in: 'query',
+            schema: {
+              type: 'object',
+            },
+          };
+          const parameter = new ParameterObject(await refs.parse(spec, opts));
+          await parameter.validate('').should.eventually.deep.equal({});
+          await parameter.validate('R 100 G 200').should.eventually.deep.equal({ R: '100', G: '200' });
         });
       });
       describe('pipeDelimited', function () {
