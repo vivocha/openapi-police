@@ -69,8 +69,8 @@
     "yaml": "^2.4.5"
   },
   "dependencies": {
-    "jsonpolice": "13.0.0-beta.2",
-    "jsonref": "^9.0.0"
+    "jsonpolice": "13.0.0",
+    "jsonref": "^9.0.2"
   },
   "engines": {
     "node": ">=18.17.0"
