@@ -1,4 +1,4 @@
-import { Schema, ValidationError, ValidationOptions, JsonSchemaVersion } from 'jsonpolice';
+import { Schema, ValidationError, ValidationOptions } from 'jsonpolice';
 import { getMeta, normalizeUri } from 'jsonref';
 import { LII_RE } from 'jsonref/dist/meta.js';
 import { resolve as resolveRefs } from 'jsonref/dist/ref.js';
@@ -13,9 +13,10 @@ export interface SchemaObjectOptions extends ValidationOptions {
 export abstract class SchemaObject extends Schema {
   abstract spec(): Promise<OpenAPIV3.SchemaObject>;
 
-  protected addCustomValidators(validators: Set<string>, version: JsonSchemaVersion): void {
-    // Add OpenAPI-specific validators
+  protected get validators(): Set<string> {
+    const validators = super.validators;
     validators.add('discriminator');
+    return validators;
   }
   protected coerceToType(data: string, type: string): any {
     let out: any = data;

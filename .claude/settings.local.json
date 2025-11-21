@@ -11,7 +11,11 @@
       "Bash(pnpm run:*)",
       "Bash(git stash:*)",
       "Bash(npx mocha test:*)",
-      "mcp__github__create_issue"
+      "mcp__github__create_issue",
+      "Bash(pnpm run build)",
+      "Bash(pnpm run test)",
+      "Bash(pnpm run cover)",
+      "Bash(pnpm run check-coverage)"
     ],
     "deny": [],
     "ask": []

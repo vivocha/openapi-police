@@ -108,6 +108,44 @@ describe('SchemaObject', function () {
       });
     });
     describe('discriminator', async function () {
+      it('should throw error when discriminator is null', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          discriminator: null,
+          oneOf: [{ type: 'object' }]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        return schema.validate({ type: 'test' }).should.be.rejectedWith('discriminator');
+      });
+      it('should throw error when discriminator is not an object', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          discriminator: 'invalid',
+          oneOf: [{ type: 'object' }]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        return schema.validate({ type: 'test' }).should.be.rejectedWith('discriminator');
+      });
+      it('should throw error when discriminator property is missing', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          discriminator: {},
+          oneOf: [{ type: 'object' }]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        return schema.validate({ type: 'test' }).should.be.rejectedWith('discriminator');
+      });
+      it('should throw error when discriminator property value is not a string', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          discriminator: {
+            propertyName: 'type',
+          },
+          oneOf: [{ type: 'object' }]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        return schema.validate({ type: 123 }).should.be.rejectedWith('discriminator');
+      });
       it('should validate with proper discriminator structure', async function () {
         const opts = { scope: 'http://example.com' };
         const spec = {
@@ -212,6 +250,64 @@ describe('SchemaObject', function () {
         };
         const schema = new StaticSchemaObject(await refs.parse(spec, opts));
         return schema.validate({ type: 'ValidIdentifier123' }).should.be.rejectedWith('discriminator');
+      });
+      it('should handle discriminator with external URL reference', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          discriminator: {
+            propertyName: 'type',
+          }
+          // No anyOf/oneOf - will try to resolve as external URL
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        return schema.validate({ type: 'http://example.com/schemas/Pet' }).should.be.rejectedWith('discriminator');
+      });
+      it('should use default scope when schema has no scope', async function () {
+        // Create a spec without a scope to cover the || 'http://localhost/' branch
+        const spec = {
+          discriminator: {
+            propertyName: 'type',
+          }
+        };
+        // Don't use refs.parse with scope option - this will make Schema.scope(spec) return undefined
+        const schema = new StaticSchemaObject(spec);
+        return schema.validate({ type: 'Animal' }).should.be.rejectedWith('discriminator');
+      });
+      it('should handle discriminator with allOf in resolved schema', async function () {
+        const baseOpts = { scope: 'http://example.com/api' };
+        const fullSpec = {
+          components: {
+            schemas: {
+              Pet: {
+                type: 'object',
+                discriminator: {
+                  propertyName: 'petType'
+                },
+                properties: {
+                  petType: { type: 'string' }
+                }
+              },
+              Dog: {
+                allOf: [
+                  { $ref: '#/components/schemas/Pet' },
+                  {
+                    type: 'object',
+                    properties: {
+                      bark: { type: 'string' }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        };
+
+        const parsedSpec = await refs.parse(fullSpec, baseOpts);
+        const petSchema = new StaticSchemaObject(parsedSpec.components.schemas.Pet);
+
+        // This should trigger the allOf filtering logic in discriminatorValidator
+        // The validator will resolve Dog schema and filter out the circular Pet reference from allOf
+        await petSchema.validate({ petType: 'Dog', bark: 'loud' }).should.eventually.deep.equal({ petType: 'Dog', bark: 'loud' });
       });
       it('should work with discriminator and anyOf', async function () {
         const opts = { scope: 'http://example.com' };
@@ -369,7 +465,7 @@ components:
             propertyName: 'type',
           },
           anyOf: [
-            { 
+            {
               type: 'object',
               properties: {
                 type: { type: 'string' },
@@ -381,6 +477,31 @@ components:
         const schema = new StaticSchemaObject(await refs.parse(spec, opts));
         await schema.validate({ type: 'animal', name: 'fluffy' }).should.eventually.deep.equal({ type: 'animal', name: 'fluffy' });
       });
+      it('should validate anyOf when discriminator is not present', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          anyOf: [
+            {
+              type: 'object',
+              properties: {
+                name: { type: 'string' }
+              },
+              required: ['name']
+            },
+            {
+              type: 'object',
+              properties: {
+                id: { type: 'number' }
+              },
+              required: ['id']
+            }
+          ]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        await schema.validate({ name: 'test' }).should.eventually.deep.equal({ name: 'test' });
+        await schema.validate({ id: 123 }).should.eventually.deep.equal({ id: 123 });
+        return schema.validate({ other: 'value' }).should.be.rejectedWith(ValidationError);
+      });
     });
     describe('oneOf with discriminator', function () {
       it('should skip oneOf validation when discriminator is present', async function () {
@@ -390,7 +511,7 @@ components:
             propertyName: 'type',
           },
           oneOf: [
-            { 
+            {
               type: 'object',
               properties: {
                 type: { type: 'string' },
@@ -401,6 +522,31 @@ components:
         };
         const schema = new StaticSchemaObject(await refs.parse(spec, opts));
         await schema.validate({ type: 'animal', name: 'fluffy' }).should.eventually.deep.equal({ type: 'animal', name: 'fluffy' });
+      });
+      it('should validate oneOf when discriminator is not present', async function () {
+        const opts = { scope: 'http://example.com' };
+        const spec = {
+          oneOf: [
+            {
+              type: 'object',
+              properties: {
+                name: { type: 'string' }
+              },
+              required: ['name']
+            },
+            {
+              type: 'object',
+              properties: {
+                id: { type: 'number' }
+              },
+              required: ['id']
+            }
+          ]
+        };
+        const schema = new StaticSchemaObject(await refs.parse(spec, opts));
+        await schema.validate({ name: 'test' }).should.eventually.deep.equal({ name: 'test' });
+        await schema.validate({ id: 123 }).should.eventually.deep.equal({ id: 123 });
+        return schema.validate({ other: 'value' }).should.be.rejectedWith(ValidationError);
       });
     });
   });
