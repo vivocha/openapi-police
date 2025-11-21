@@ -70,21 +70,22 @@ try {
 ```javascript
 import { ParameterObject } from 'openapi-police';
 
-// Query parameter with form style (default)
+// Query parameter with simple style (comma-separated)
 const queryParam = new ParameterObject({
   name: 'tags',
   in: 'query',
+  required: true,
   schema: {
     type: 'array',
     items: { type: 'string' }
   },
-  style: 'form',
-  explode: true
+  style: 'simple',
+  explode: false
 });
 
-// Parse query string: ?tags=api&tags=validation
-const parsed = queryParam.parseStyle('tags=api&tags=validation');
-console.log(parsed); // ['api', 'validation']
+// Validate automatically parses the parameter style: ?tags=api,validation
+const validated = await queryParam.validate('api,validation');
+console.log(validated); // ['api', 'validation']
 
 // Path parameter with simple style
 const pathParam = new ParameterObject({
@@ -94,35 +95,48 @@ const pathParam = new ParameterObject({
   schema: { type: 'string', format: 'uuid' }
 });
 
-const userId = pathParam.parseStyle('123e4567-e89b-12d3-a456-426614174000');
-await pathParam.validate(userId); // Validates format and type
+// Direct validation - parsing happens internally
+await pathParam.validate('123e4567-e89b-12d3-a456-426614174000');
 ```
 
 ## API Reference
 
-### SchemaObject
+### SchemaObject / StaticSchemaObject
 
 Extends standard JSON Schema with OpenAPI-specific features.
 
-**Constructor:**
+**Constructors:**
 ```javascript
-new SchemaObject(schema, options?)
+// For simple schemas without $ref
+import { StaticSchemaObject } from 'openapi-police';
+new StaticSchemaObject(schema)
+
+// For schemas with $ref - requires jsonref
+import { StaticSchemaObject } from 'openapi-police';
+import * as refs from 'jsonref';
+new StaticSchemaObject(await refs.parse(schema, options))
 ```
 
 **Parameters:**
 - `schema` (object): OpenAPI Schema Object
-- `options` (object, optional): Validation options
+
+**Validation Options:**
+- `coerceTypes` (boolean): Convert string values to the target type (default: false for SchemaObject, true for ParameterObject)
+- `setDefault` (boolean): Apply default values from schema
+- `removeAdditional` (boolean): Remove properties not in schema
+- `context` ('read' | 'write'): Validation context for readOnly/writeOnly
 
 **Features:**
 - **nullable**: Allow null values in addition to specified type
 - **discriminator**: Polymorphism support with discriminator mapping
 - **format**: Extended format validation for OpenAPI types
+- **readOnly/writeOnly**: Context-aware validation
 
 **Example:**
 ```javascript
-import { SchemaObject } from 'openapi-police';
+import { StaticSchemaObject } from 'openapi-police';
 
-const schema = new SchemaObject({
+const schema = new StaticSchemaObject({
   type: 'string',
   nullable: true,
   format: 'email'
@@ -135,7 +149,7 @@ await schema.validate('invalid-email'); // Throws ValidationError
 
 ### ParameterObject
 
-Handles OpenAPI parameter validation with style parsing support.
+Handles OpenAPI parameter validation with automatic style parsing.
 
 **Constructor:**
 ```javascript
@@ -144,6 +158,15 @@ new ParameterObject(parameter)
 
 **Parameters:**
 - `parameter` (object): OpenAPI Parameter Object
+
+**Key Methods:**
+- `validate(data, options?, path?)`: Validates data and automatically parses parameter style
+  - Automatically enables `coerceTypes` by default
+  - Automatically parses style-encoded strings based on parameter schema type
+  - Returns the validated and parsed data
+
+**Important Note:**
+⚠️ Do not call `parseStyle()` directly - it's an internal method. Use `validate()` which handles parsing automatically.
 
 **Supported Locations:**
 - `path` - Path parameters (e.g., `/users/{id}`)
@@ -156,9 +179,11 @@ new ParameterObject(parameter)
 | Location | Supported Styles | Default |
 |----------|------------------|---------|
 | path | matrix, label, simple | simple |
-| query | form, simple, spaceDelimited, pipeDelimited, deepObject | form |
+| query | simple, spaceDelimited, pipeDelimited, deepObject | simple |
 | header | simple, form, spaceDelimited, pipeDelimited | simple |
 | cookie | form, simple, spaceDelimited, pipeDelimited | form |
+
+**Note:** The implementation differs from OpenAPI spec which specifies `form` as default for query parameters. This library uses `simple` for query arrays and `deepObject` for query objects.
 
 **Example:**
 ```javascript
@@ -178,9 +203,38 @@ const param = new ParameterObject({
   explode: true
 });
 
-// Parse: ?filter[status]=active&filter[priority]=high
-const parsed = param.parseStyle('filter[status]=active&filter[priority]=high');
+// Validate: ?filter[status]=active&filter[priority]=high
+const parsed = await param.validate('filter[status]=active&filter[priority]=high');
 console.log(parsed); // { status: 'active', priority: 'high' }
+```
+
+### MediaTypeObject
+
+Handles validation for OpenAPI MediaType objects with content-type aware validation.
+
+**Constructor:**
+```javascript
+new MediaTypeObject(mediaType, contentType)
+```
+
+**Parameters:**
+- `mediaType` (object): OpenAPI MediaType Object
+- `contentType` (string): The content type (e.g., 'application/json')
+
+**Example:**
+```javascript
+import { MediaTypeObject } from 'openapi-police';
+
+const mediaType = new MediaTypeObject({
+  schema: {
+    type: 'object',
+    properties: {
+      message: { type: 'string' }
+    }
+  }
+}, 'application/json');
+
+await mediaType.validate({ message: 'Hello' });
 ```
 
 ## Usage Examples
@@ -224,6 +278,7 @@ import { ParameterObject } from 'openapi-police';
 const matrixParam = new ParameterObject({
   name: 'coordinates',
   in: 'path',
+  required: true,
   schema: {
     type: 'object',
     properties: {
@@ -235,14 +290,17 @@ const matrixParam = new ParameterObject({
   explode: true
 });
 
-// Parse: ;lat=50.1;lng=8.7
-const coords = matrixParam.parseStyle(';lat=50.1;lng=8.7');
+// Validate with type coercion (strings → numbers)
+// Input: ;lat=50.1;lng=8.7
+const coords = await matrixParam.validate(';lat=50.1;lng=8.7');
 console.log(coords); // { lat: 50.1, lng: 8.7 }
+// Note: ParameterObject automatically enables coerceTypes
 
 // Label style for path parameters
 const labelParam = new ParameterObject({
   name: 'tags',
   in: 'path',
+  required: true,
   schema: {
     type: 'array',
     items: { type: 'string' }
@@ -251,8 +309,8 @@ const labelParam = new ParameterObject({
   explode: false
 });
 
-// Parse: .red.green.blue
-const tags = labelParam.parseStyle('.red.green.blue');
+// Validate with label style: .red.green.blue
+const tags = await labelParam.validate('.red.green.blue');
 console.log(tags); // ['red', 'green', 'blue']
 ```
 
@@ -290,8 +348,8 @@ const cookieParam = new ParameterObject({
   explode: false
 });
 
-// Parse cookie value: "userId,123,token,abc123"
-const session = cookieParam.parseStyle('session=userId,123,token,abc123');
+// Validate cookie value: "session=userId,123,token,abc123"
+const session = await cookieParam.validate('session=userId,123,token,abc123');
 console.log(session); // { userId: '123', token: 'abc123' }
 ```
 
@@ -389,7 +447,7 @@ const openApiSpec = {
               type: 'array',
               items: { type: 'string' }
             },
-            style: 'form',
+            style: 'simple',
             explode: false
           }
         ]
@@ -403,11 +461,8 @@ const pathParam = new ParameterObject(openApiSpec.paths['/users/{userId}'].get.p
 const queryParam = new ParameterObject(openApiSpec.paths['/users/{userId}'].get.parameters[1]);
 
 // Use in request validation
-const userId = pathParam.parseStyle('123e4567-e89b-12d3-a456-426614174000');
-const includes = queryParam.parseStyle('profile,settings,preferences');
-
-await pathParam.validate(userId);
-await queryParam.validate(includes);
+await pathParam.validate('123e4567-e89b-12d3-a456-426614174000');
+await queryParam.validate('profile,settings,preferences');  // simple style: comma-separated
 ```
 
 ## OpenAPI 3.1 Features
@@ -491,8 +546,8 @@ const deepParam = new ParameterObject({
   }
 });
 
-// Parse: ?filter[status]=active&filter[priority]=high&filter[category]=api
-const parsed = deepParam.parseStyle('filter[status]=active&filter[priority]=high&filter[category]=api');
+// Validate: ?filter[status]=active&filter[priority]=high&filter[category]=api
+const parsed = await deepParam.validate('filter[status]=active&filter[priority]=high&filter[category]=api');
 console.log(parsed); // { status: 'active', priority: 'high', category: 'api' }
 
 // Note: deepObject style does not support array values - each key can only have one value
@@ -570,6 +625,64 @@ const openApi31Doc = {
   }
 };
 ```
+
+## Validation Options
+
+All validate methods accept an optional `options` parameter with the following properties:
+
+**Common Options:**
+- `coerceTypes` (boolean): Automatically convert strings to target types (numbers, booleans, integers)
+  - Default: `false` for SchemaObject, `true` for ParameterObject
+- `setDefault` (boolean): Apply default values from the schema
+- `removeAdditional` (boolean): Remove properties not defined in the schema
+- `context` ('read' | 'write'): Validation context for readOnly/writeOnly properties
+
+**ParameterObject Specific:**
+- `parseStyle` (boolean): Enable/disable automatic parameter style parsing (default: `true`)
+- `contentType` (string): Specify content type for parameter content validation
+
+**Example:**
+```javascript
+import { StaticSchemaObject } from 'openapi-police';
+
+const schema = new StaticSchemaObject({
+  type: 'object',
+  properties: {
+    age: { type: 'integer' },
+    name: { type: 'string', default: 'Anonymous' }
+  }
+});
+
+// With type coercion and defaults
+const data = await schema.validate(
+  { age: '25' },
+  { coerceTypes: true, setDefault: true }
+);
+console.log(data); // { age: 25, name: 'Anonymous' }
+```
+
+## Troubleshooting
+
+### Common Issues
+
+**"style" Error with ParameterObject**
+- This typically means you're using an incompatible style/type combination
+- Check the Style Support table to see which styles are supported for your parameter location
+- Verify your parameter schema type matches what the style expects
+
+**Type Validation Errors**
+- By default, SchemaObject does NOT coerce types
+- For ParameterObject, set `coerceTypes: true` in options if you need string→number conversion
+- Remember: ParameterObject automatically enables `coerceTypes` by default
+
+**"Cannot find module" Errors**
+- Make sure you're importing from 'openapi-police' not './dist/index.js'
+- Check that you're using ESM imports (`import`) not CommonJS (`require`)
+
+**Discriminator Validation Fails**
+- Ensure your discriminator propertyName exists in the data
+- Verify the discriminator value matches one of the mapped schemas
+- For $ref resolution, consider using `jsonref` to parse your schemas first
 
 ## Performance Tips
 
