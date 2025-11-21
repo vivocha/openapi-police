@@ -1,3 +1,4 @@
+import { Schema, ValidationError, ValidationOptions } from 'jsonpolice';
 import { SchemaObjectOptions, StaticSchemaObject } from './schema-object.js';
 import { OpenAPIV3 } from './types.js';
 
