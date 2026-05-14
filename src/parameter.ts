@@ -76,8 +76,8 @@ export class ParameterObject extends StaticSchemaObject {
     } else if (!stylesByLocation[this.parameter.in].includes(this.parameter.style)) {
       throw new ParameterError(Schema.scope(this.parameter), 'style', this.parameter.style);
     }
-    if (this.parameter.in === 'path' && this.parameter.required !== true) {
-      throw new ParameterError(Schema.scope(this.parameter), 'required', this.parameter.required);
+    if (this.parameter.in === 'path' && typeof this.parameter.required === 'undefined') {
+      this.parameter.required = true;
     }
   }
 

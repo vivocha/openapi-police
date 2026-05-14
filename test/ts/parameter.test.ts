@@ -48,14 +48,25 @@ describe('ParameterObject', function () {
       const parameter = new ParameterObject(await refs.parse(spec, opts));
       (parameter as any).parameter.style.should.equal('simple');
     });
-    it('should fail with a path parameter is not required', async function () {
+    it('should default a path parameter to required:true when required is not specified', async function () {
       const opts = { scope: 'http://example.com' };
       const spec = {
         in: 'path',
       };
-      (async function () {
-        new ParameterObject(await refs.parse(spec, opts));
-      })().should.be.rejectedWith(ParameterError, 'required');
+      const parameter = new ParameterObject(await refs.parse(spec, opts));
+      (parameter as any).parameter.required.should.equal(true);
+    });
+    it('should preserve an explicit required:false on a path parameter (Express-style optional path segments)', async function () {
+      const opts = { scope: 'http://example.com' };
+      const spec = {
+        in: 'path',
+        required: false,
+        schema: { type: 'string' },
+      };
+      const parameter = new ParameterObject(await refs.parse(spec, opts));
+      (parameter as any).parameter.required.should.equal(false);
+      // an undefined value must NOT be reported as a missing required parameter
+      return parameter.validate(undefined).should.eventually.equal(undefined);
     });
   });
 
